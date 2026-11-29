@@ -2,9 +2,11 @@ import tkinter as tk
 from tkinter import ttk
 import webbrowser
 
+from src.ui.logs_tab import LogsTab
+
 
 class MonitorWindow:
-    """Clean dark UI window for gui2terminal (g2t)."""
+    """Clean dark UI window for gui2terminal (g2t) with Commands and Logs tabs."""
 
     def __init__(self, donate_url: str = "https://example.com/donate") -> None:
         self.donate_url = donate_url
@@ -12,8 +14,8 @@ class MonitorWindow:
 
         self.root = tk.Tk()
         self.root.title("gui2terminal (g2t)")
-        self.root.geometry("920x520")
-        self.root.minsize(700, 360)
+        self.root.geometry("920x540")
+        self.root.minsize(700, 380)
 
         self.bg_app = "#14161a"
         self.bg_surface = "#1c1f26"
@@ -28,7 +30,7 @@ class MonitorWindow:
         self._configure_styles()
 
         self._build_header()
-        self._build_columns()
+        self._build_notebook()
         self._build_footer()
 
     def _configure_styles(self) -> None:
@@ -64,6 +66,26 @@ class MonitorWindow:
             "Donate.TButton",
             background=[("active", "#2f3644")],
             bordercolor=[("active", self.accent)],
+        )
+
+        style.configure(
+            "TNotebook",
+            background=self.bg_app,
+            bordercolor=self.border,
+            tabmargins=(8, 6, 8, 0),
+        )
+        style.configure(
+            "TNotebook.Tab",
+            background="#181b20",
+            foreground=self.fg_muted,
+            bordercolor=self.border,
+            padding=(14, 6),
+            font=("TkDefaultFont", 9, "bold"),
+        )
+        style.map(
+            "TNotebook.Tab",
+            background=[("selected", self.bg_surface), ("active", "#22262e")],
+            foreground=[("selected", self.fg_primary)],
         )
 
         style.configure(
@@ -122,13 +144,22 @@ class MonitorWindow:
 
         tk.Frame(self.root, bg=self.border, height=1).pack(fill=tk.X)
 
-    def _build_columns(self) -> None:
-        table_wrap = ttk.Frame(self.root, style="Surface.TFrame", padding=(10, 8, 10, 8))
-        table_wrap.pack(fill=tk.BOTH, expand=True)
+    def _build_notebook(self) -> None:
+        self.notebook = ttk.Notebook(self.root)
+        self.notebook.pack(fill=tk.BOTH, expand=True, padx=10, pady=(6, 8))
 
+        commands_tab = ttk.Frame(self.notebook, style="Surface.TFrame", padding=(6, 6, 6, 6))
+        self.logs_tab = LogsTab(self.notebook, style="Surface.TFrame")
+
+        self.notebook.add(commands_tab, text="Commands")
+        self.notebook.add(self.logs_tab, text="Logs")
+
+        self._build_columns(commands_tab)
+
+    def _build_columns(self, parent: tk.Misc) -> None:
         columns = ("tag", "command", "info")
         self.tree = ttk.Treeview(
-            table_wrap,
+            parent,
             columns=columns,
             show="headings",
             selectmode="browse",
@@ -147,7 +178,7 @@ class MonitorWindow:
         self.tree.tag_configure("odd", background=self.bg_row_alt)
 
         scrollbar = ttk.Scrollbar(
-            table_wrap,
+            parent,
             orient=tk.VERTICAL,
             command=self.tree.yview,
             style="G2T.Vertical.TScrollbar",
@@ -179,6 +210,10 @@ class MonitorWindow:
         if wiki_url:
             self._row_urls[item_id] = wiki_url
         self.tree.see(item_id)
+
+    def add_process_log_node(self, pid: int, name: str, cmdline: str = "") -> None:
+        """Expose process registration for the Logs tab."""
+        self.logs_tab.add_process(pid=pid, name=name, cmdline=cmdline)
 
     def _open_donate(self) -> None:
         if self.donate_url:
