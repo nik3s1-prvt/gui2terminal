@@ -57,10 +57,23 @@ This is a **fun / scratch-your-own-itch project**, not enterprise software or a 
 
 ## Quick Start
 
+### Linux
+
 ```bash
 chmod +x install.sh
 ./install.sh
 python3 -m src.main
 ```
 
+### Windows
+
+```powershell
+python -m pip install -r requirements.txt
+python -m src.main
+```
+
 Run it from the repository root, otherwise the `src` package is not importable.
+
+Needs Python 3.10 or newer. On Windows the Commands tab works, the Logs tab does
+not: it reads `journalctl`, which only exists on Linux with systemd, and says so
+instead of staying empty.

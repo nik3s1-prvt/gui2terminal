@@ -24,6 +24,7 @@ def main() -> None:
                 pid=detected.pid,
                 name=detected.base_cmd,
                 cmdline=detected.cmdline_text,
+                create_time=detected.create_time,
             )
 
         app.root.after(POLL_INTERVAL_MS, poll_loop)

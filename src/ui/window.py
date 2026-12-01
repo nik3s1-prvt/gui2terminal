@@ -284,9 +284,13 @@ class MonitorWindow:
             item_id = self.tree.insert("", tk.END, values=(tag, command), tags=(row_tag,))
             self.tree.see(item_id)
 
-    def add_process_log_node(self, pid: int, name: str, cmdline: str = "") -> None:
+    def add_process_log_node(
+        self, pid: int, name: str, cmdline: str = "", create_time: float = 0.0
+    ) -> None:
         """Expose process registration for the Logs tab."""
-        self.logs_tab.add_process(pid=pid, name=name, cmdline=cmdline)
+        self.logs_tab.add_process(
+            pid=pid, name=name, cmdline=cmdline, create_time=create_time
+        )
 
     def copy_selected_command(self, _event: tk.Event | None = None) -> str:
         selected = self.tree.selection()

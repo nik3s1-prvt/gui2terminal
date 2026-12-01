@@ -10,6 +10,7 @@ class DetectedProcess(NamedTuple):
     """Ein neu erkannter Prozess, der zu einem bekannten PATH-Binary passt."""
 
     pid: int
+    create_time: float
     base_cmd: str
     tag: str
     display_cmd: str
@@ -38,7 +39,8 @@ class ProcessWatcher:
 
             # create_time haengt an der PID: so wird eine wiederverwendete PID
             # als neuer Prozess erkannt und nicht stillschweigend uebersprungen.
-            key = (pid, proc.info.get("create_time") or 0.0)
+            create_time = float(proc.info.get("create_time") or 0.0)
+            key = (pid, create_time)
             current_keys.add(key)
 
             if key in self._seen_keys or not self._initialized:
@@ -57,6 +59,7 @@ class ProcessWatcher:
             new_rows.append(
                 DetectedProcess(
                     pid=pid,
+                    create_time=create_time,
                     base_cmd=base_cmd,
                     tag=tag,
                     display_cmd=f">> {cmdline_text}",
