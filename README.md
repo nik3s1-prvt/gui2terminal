@@ -1,66 +1,226 @@
-# g2t (`gui2terminal`)
+<div align="center">
 
-> **Read-only. Local-only. Just a fun project — keep expectations low!**
+# 🖥️ g2t &nbsp;·&nbsp; `gui2terminal`
 
-A lightweight, read-only Linux monitor that watches what happens on your system, matches launched binaries against installed `PATH` commands, shows brief local help text, and links to relevant distribution wiki pages.
+**See what your machine actually starts — and where it came from.**
 
-## Update
-The Programm can read now a few things but only if u open something
+A small, read-only monitor that notices every newly started process, says which
+program launched it, and shows the command line behind it.
 
----
+![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)
+![Linux](https://img.shields.io/badge/Linux-supported-FCC624?style=for-the-badge&logo=linux&logoColor=black)
+![Windows](https://img.shields.io/badge/Windows-supported-0078D6?style=for-the-badge&logo=windows&logoColor=white)
+![License](https://img.shields.io/badge/License-GPL--3.0-A42E2B?style=for-the-badge&logo=gnu&logoColor=white)
 
-## System
-First it will be able to use on Linux based systems, cause who tf use Windows
-Anyways in the Future its sure possible it will be able to use on Windows
+![Read only](https://img.shields.io/badge/read--only-never_executes_anything-2EA043?style=flat-square)
+![Offline](https://img.shields.io/badge/100%25_local-zero_telemetry-2EA043?style=flat-square)
+![GUI](https://img.shields.io/badge/GUI-tkinter-4B8BBE?style=flat-square)
+![Deps](https://img.shields.io/badge/dependencies-psutil-4B8BBE?style=flat-square)
+![Status](https://img.shields.io/badge/status-fun_project-8957E5?style=flat-square)
 
-
-
-## What It Is
-
-**g2t** is a small educational/curiosity monitor for Linux. Whenever programs start or system events occur, it tries to show the corresponding command-line equivalent alongside quick context and a wiki link — purely as a non-interactive, read-only observer.
-
-It is **not** a magic GUI-to-CLI recorder for every single mouse click or canvas action inside complex apps. Think of it as a friendly side-eye at what commands get invoked on your machine.
-
----
-
-## Set Your Expectations (Fun Project Disclaimer)
-
-This is a **fun / scratch-your-own-itch project**, not enterprise software or a polished commercial product.
-
-* **Don't expect anything crazy:** Edge cases happen, some GUI/wrapper/flatpak/snap launches won't map cleanly to a neat CLI command, and things may be rough around the edges.
-* **Strictly read-only:** It **only reads** system info and **never executes** detected commands on your behalf.
-* **100% local & zero telemetry:** No background tracking, no cloud database, no phone-home behavior.
-* **Contains AI content:** Parts of the code, structure, and documentation were written with AI assistance.
+</div>
 
 ---
 
-## How It Works
+> [!NOTE]
+> **Keep expectations low — this is a fun project, not a product.** It only
+> *reads* system information and never runs a single command on your behalf.
+> Nothing leaves your machine.
 
-1. **Scan `PATH` (no database):** On startup, it scans executable files in your `PATH` directories (such as `/usr/bin`, `/bin`, `/usr/local/bin`) into memory.
-2. **Watch new processes:** Using `psutil` and `/proc`, it spots newly started processes and checks whether their executable name matches a known `PATH` command.
-3. **Add quick context & wiki links:** It checks `/etc/os-release` to guess your distro family (e.g., Ubuntu/Kubuntu, Arch) for wiki URLs and pulls short local descriptions via `whatis` when available.
-4. **Display in a read-only view:** It prints/displays detected commands, short descriptions, and wiki links without touching or running those commands.
-
----
-
-## System Components Accessed & Why
-
-| Component | Purpose | Why It's Needed |
-| :--- | :--- | :--- |
-| **`PATH` directories** (`/usr/bin`, `/bin`, etc.) | Lists installed executable names | To know which CLI commands actually exist on the system without maintaining a database |
-| **`/proc` & `psutil`** | Observes newly spawned processes and their `cmdline` | To detect when a command/binary is launched |
-| **`whatis` (local manpages)** | Fetches a one-line summary of a command | To give quick, offline context for matched commands |
-| **`/etc/os-release`** | Detects the Linux distribution family | To pick a fitting wiki target (e.g., UbuntuUsers or ArchWiki) |
-| **Filesystem / `inotify` (planned / optional)** | Watches file-related events | To surface relevant file/system activity without polling everything blindly |
+> [!WARNING]
+> **This is not a GUI-to-CLI recorder.** A click inside an application does not
+> produce a command, so there is nothing to capture. See
+> [What it deliberately does not do](#limits).
 
 ---
 
-## Quick Start
+## ✨ What you get
+
+| | Feature | Detail |
+| :-- | :-- | :-- |
+| 🔎 | **Process detection** | Every newly started process, checked every 500 ms |
+| 🧬 | **Origin** | A `Started by` column naming the parent process |
+| 🏷️ | **Classification** | `FS` / `CMD` for real `PATH` commands, `APP` for everything else |
+| 🧰 | **Filtering** | Free text with AND terms, per-column search, exclude field, type and parent dropdowns, hit counter |
+| 📋 | **Copy** | `Ctrl+C` or right-click copies the full command line |
+| 📜 | **Logs tab** | `journalctl` output per PID — Linux only |
+| 🌙 | **Dark UI** | Hand-styled `ttk` theme, no extra dependencies |
+
+### How a few rows look
+
+```text
+Time      Type   PID     Started by      Command
+10:24:33  CMD    23168   explorer.exe    C:\Python315\python.exe -m http.server
+10:25:01  APP     7444   explorer.exe    ...\Programs\Obsidian\Obsidian.exe
+10:25:01  APP    18688   Obsidian.exe    ...\Obsidian.exe --type=renderer
+10:25:02  APP    20632   Obsidian.exe    ...\crashpad_handler.exe
+```
+
+Three of those four lines are one single click on an icon. The `Started by`
+column is what makes that visible.
+
+---
+
+## ⚙️ How it works
+
+```mermaid
+flowchart LR
+    A["🗂️ PATH scan<br/><i>once at startup</i>"] --> B["📇 known commands<br/><i>in memory, no database</i>"]
+    C["🔁 psutil poll<br/><i>every 500 ms</i>"] --> D{"new<br/>(pid, create_time)?"}
+    D -- no --> C
+    D -- yes --> E{"name in PATH?"}
+    B --> E
+    E -- yes --> F["🏷️ FS / CMD<br/>+ man hint + wiki link"]
+    E -- no --> G["🏷️ APP<br/><i>no man page to promise</i>"]
+    F --> H["📊 Commands tab"]
+    G --> H
+    D -- yes --> I["📜 Logs tab<br/><i>journalctl per PID</i>"]
+
+    classDef scan fill:#1f6feb,stroke:#58a6ff,color:#ffffff
+    classDef poll fill:#8957e5,stroke:#bc8cff,color:#ffffff
+    classDef out  fill:#238636,stroke:#3fb950,color:#ffffff
+    classDef tag  fill:#9e6a03,stroke:#d29922,color:#ffffff
+    class A,B scan
+    class C,D,E poll
+    class F,G tag
+    class H,I out
+```
+
+A process is identified by `(pid, create_time)`, not by its PID alone — Linux
+reuses PIDs, and a recycled one would otherwise never be reported.
+
+---
+
+## 🚀 Quick start
+
+### 🐧 Linux
 
 ```bash
 chmod +x install.sh
 ./install.sh
-python3 -m src.main
+.venv/bin/python -m src.main
 ```
 
-Run it from the repository root, otherwise the `src` package is not importable.
+### 🪟 Windows
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+.venv\Scripts\python.exe -m src.main
+```
+
+> [!TIP]
+> Git Bash or WSL? `./install.sh` works there too — it detects Windows and
+> installs through `winget`. Plain PowerShell has no `sh`, which is the only
+> reason `install.ps1` exists.
+
+Both installers do the same thing:
+
+- find a **Python ≥ 3.10** (on Windows the `py -3` launcher first, so
+  installations outside `PATH` are found too)
+- install what is missing — Linux via `apt-get` / `dnf` / `pacman` / `zypper` /
+  `apk`, **including the separate `tkinter` and `venv` packages** that a plain
+  `python3` install does not bring
+- create a **`.venv`** and install `requirements.txt` into it, so the system
+  Python stays untouched
+- **check the access the program needs** and say what is missing
+
+Every change to the system is named and confirmed first. Pass `--yes` (`-Yes`
+in PowerShell) to skip the questions. Re-running is safe: an existing `.venv`
+is reused.
+
+> [!IMPORTANT]
+> Run the program from the repository root, otherwise Python cannot import the
+> `src` package.
+
+---
+
+## 🧭 The interface
+
+### Commands tab
+
+| Column | Meaning |
+| :-- | :-- |
+| `Time` | When the process started |
+| `Type` | `FS` and `CMD` for `PATH` commands, `APP` for everything else |
+| `PID` | Process ID |
+| `Started by` | The parent process — *this* is the "where did that come from" |
+| `Command` | Full command line, or the executable path when the command line is not readable |
+
+### Filter bar
+
+| Control | What it does |
+| :-- | :-- |
+| **Filter** | Free text. Several terms are combined with **AND**: `obsidian renderer` matches only the renderer |
+| **in** | Restricts the search to one column (`Command`, `Started by`, `Typ`, `PID`, `Time`) |
+| **ohne** | Exclude field — one match is enough to hide a row. Handy for `crashpad_handler` |
+| **Typ** | All / only `PATH` commands / only programs |
+| **Started by** | Fills itself with every parent seen so far |
+| **Reset** | Clears *all* filters, not just the text field |
+
+### Logs tab
+
+Expands a process and shows its `journalctl` lines.
+
+> [!NOTE]
+> On Windows and macOS there is no `journalctl`, and the tab says so instead of
+> staying mysteriously empty. On Linux you need to be in the `systemd-journal`
+> (or `adm`) group to see anything but your own logs — the installer checks
+> this and offers to add you.
+
+---
+
+<a id="limits"></a>
+
+## 🚫 What it deliberately does not do
+
+| | |
+| :-- | :-- |
+| **Record clicks** | A click inside an app calls a function in that app. No process, no command line, nothing to read. Mapping clicks to commands would mean making them up. |
+| **Catch short-lived commands** | Polling compares snapshots every 500 ms. Anything that starts *and* finishes in between is invisible — which is most of `ls` or `git status`. Catching those needs kernel events (`auditd`/eBPF on Linux, ETW on Windows). |
+| **Explain every command** | The wiki/man mapping currently covers **5 commands** (`mkdir`, `ls`, `rm`, `cp`, `mv`); everything else gets a generic fallback link. `APP` rows get none at all, on purpose. |
+| **Run anything** | Detected commands are displayed, never executed. |
+
+---
+
+## 🔐 What it accesses, and why
+
+| Component | Purpose | Why it is needed |
+| :-- | :-- | :-- |
+| **`PATH` directories** | Lists installed executable names | To know which CLI commands exist, without shipping a database. On Windows `PATHEXT` decides what counts as executable |
+| **`psutil`** (`/proc` on Linux) | New processes, their `cmdline`, `exe`, `ppid` and start time | The actual detection, including the parent for the origin column |
+| **`journalctl`** | Log lines for one PID | The Logs tab. Linux with systemd only |
+| **`DISPLAY` / `WAYLAND_DISPLAY`** | Checked by the installer | A GUI cannot start without one, e.g. over SSH |
+
+Nothing is written, no service is installed, no file is modified outside the
+project folder.
+
+<details>
+<summary><b>🗺️ Ideas for later</b></summary>
+
+- **Kernel-level process events** instead of polling, so short-lived commands
+  stop slipping through — `auditd` or eBPF on Linux, ETW on Windows.
+- **D-Bus monitoring** on Linux. Clicking "connect to WLAN" or "start service"
+  travels over D-Bus to NetworkManager or systemd, and *those* have exact CLI
+  equivalents (`nmcli …`, `systemctl …`). That is where a real GUI-to-CLI
+  mapping is actually possible.
+- **File activity** via `fanotify` / `inotify`, as an approximation of
+  `cp` / `mv`.
+- **`whatis` and `/etc/os-release`** for real local descriptions and a wiki
+  target matching the distribution — *not implemented yet*, despite what
+  earlier versions of this README claimed.
+
+</details>
+
+---
+
+## 📄 License & credits
+
+Licensed under the **GNU GPL v3.0** — see [LICENSE](LICENSE).
+
+> [!NOTE]
+> **Contains AI content.** Parts of the code, structure and documentation were
+> written with AI assistance.
+
+<div align="center">
+<sub>Made with &lt;3 in Germany</sub>
+</div>

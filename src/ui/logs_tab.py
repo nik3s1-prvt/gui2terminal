@@ -1,6 +1,11 @@
+import shutil
 import subprocess
+import sys
 import tkinter as tk
 from tkinter import ttk
+
+JOURNALCTL_TIMEOUT_S = 2
+MAX_LOG_LINES = 30
 
 
 class LogsTab(ttk.Frame):
@@ -8,7 +13,10 @@ class LogsTab(ttk.Frame):
 
     def __init__(self, parent: tk.Misc, **kwargs) -> None:
         super().__init__(parent, **kwargs)
-        self._process_nodes: dict[int, str] = {}
+        # Schluessel ist (pid, create_time) wie im ProcessWatcher: Linux vergibt
+        # PIDs wieder, und ein recycelter Prozess darf den alten Knoten nicht
+        # ueberschreiben.
+        self._process_nodes: dict[tuple[int, float], str] = {}
         self._build_ui()
 
     def _build_ui(self) -> None:
@@ -45,10 +53,13 @@ class LogsTab(ttk.Frame):
 
         self.tree.bind("<<TreeviewOpen>>", self._on_node_open)
 
-    def add_process(self, pid: int, name: str, cmdline: str = "") -> str:
+    def add_process(
+        self, pid: int, name: str, cmdline: str = "", create_time: float = 0.0
+    ) -> str:
         """Add or update a top-level process node."""
-        if pid in self._process_nodes:
-            node_id = self._process_nodes[pid]
+        key = (pid, create_time)
+        if key in self._process_nodes:
+            node_id = self._process_nodes[key]
             self.tree.item(node_id, text=name, values=(pid, "Prozess", cmdline))
             return node_id
 
@@ -59,7 +70,7 @@ class LogsTab(ttk.Frame):
             values=(pid, "Prozess", cmdline),
             open=False,
         )
-        self._process_nodes[pid] = node_id
+        self._process_nodes[key] = node_id
         # Platzhalter, damit das Aufklapp-Symbol sofort sichtbar ist
         self.tree.insert(node_id, tk.END, text="Lade Logs...", values=("", "Info", ""))
         return node_id
@@ -91,6 +102,19 @@ class LogsTab(ttk.Frame):
         for child in self.tree.get_children(node_id):
             self.tree.delete(child)
 
+        if not self._journal_available():
+            self.tree.insert(
+                node_id,
+                tk.END,
+                text="Keine Logquelle auf diesem System",
+                values=(
+                    "",
+                    "Hinweis",
+                    f"journalctl gibt es auf {sys.platform} nicht -- Logs nur unter Linux/systemd",
+                ),
+            )
+            return
+
         lines = self._fetch_journal_lines_for_pid(pid)
         if not lines:
             self.tree.insert(
@@ -101,21 +125,35 @@ class LogsTab(ttk.Frame):
             )
             return
 
-        for line in lines[-30:]:
+        for line in lines[-MAX_LOG_LINES:]:
             self.tree.insert(node_id, tk.END, text="Log", values=("", "Journal", line))
+
+    @staticmethod
+    def _journal_available() -> bool:
+        """Ob journalctl aufrufbar ist (auf Windows und macOS nie)."""
+        return shutil.which("journalctl") is not None
 
     @staticmethod
     def _fetch_journal_lines_for_pid(pid: int) -> list[str]:
         try:
             proc = subprocess.run(
-                ["journalctl", f"_PID={pid}", "-n", "30", "--no-pager", "-o", "short"],
+                [
+                    "journalctl",
+                    f"_PID={pid}",
+                    "-n",
+                    str(MAX_LOG_LINES),
+                    "--no-pager",
+                    "-o",
+                    "short",
+                ],
                 capture_output=True,
                 text=True,
-                timeout=2,
+                timeout=JOURNALCTL_TIMEOUT_S,
                 check=False,
             )
             if proc.returncode != 0 or not proc.stdout.strip():
                 return []
             return [line.strip() for line in proc.stdout.splitlines() if line.strip()]
         except (OSError, subprocess.SubprocessError):
+            # journalctl fehlt, bricht ab oder laeuft in den Timeout.
             return []
