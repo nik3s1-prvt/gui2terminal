@@ -62,18 +62,37 @@ This is a **fun / scratch-your-own-itch project**, not enterprise software or a 
 ```bash
 chmod +x install.sh
 ./install.sh
-python3 -m src.main
 ```
 
 ### Windows
 
 ```powershell
-python -m pip install -r requirements.txt
-python -m src.main
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+Git Bash or WSL? `./install.sh` works there too — it detects Windows and uses
+`winget`. Plain PowerShell has no `sh`, which is what `install.ps1` is for.
+
+Both scripts do the same thing: find a Python 3.10+, install what is missing
+(Linux: via `apt-get`/`dnf`/`pacman`/`zypper`/`apk`, including the separate
+`tkinter` and `venv` packages; Windows: via `winget`), create a `.venv` and
+install `requirements.txt` into it. They never touch the system Python, ask
+before every change, and take `--yes`/`-Yes` to skip the questions.
+
+Afterwards:
+
+```bash
+.venv/bin/python -m src.main          # Linux
+.venv\Scripts\python.exe -m src.main  # Windows
 ```
 
 Run it from the repository root, otherwise the `src` package is not importable.
 
-Needs Python 3.10 or newer. On Windows the Commands tab works, the Logs tab does
-not: it reads `journalctl`, which only exists on Linux with systemd, and says so
-instead of staying empty.
+On Linux the installer also checks two things the program needs: whether you
+are in the `systemd-journal` group (without it the Logs tab only sees your own
+logs — it offers to add you, which needs a re-login) and whether a display is
+available at all.
+
+On Windows the Commands tab works, the Logs tab does not: it reads
+`journalctl`, which only exists on Linux with systemd, and says so instead of
+staying empty.

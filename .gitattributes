@@ -1,0 +1,7 @@
+# Shell-Scripts muessen mit LF im Repository liegen. Mit CRLF begruesst ein
+# Script auf Linux sonst mit "bad interpreter: No such file or directory",
+# weil das \r zum Interpreterpfad gezaehlt wird.
+*.sh text eol=lf
+
+# PowerShell ist Windows-Werkzeug und darf CRLF behalten.
+*.ps1 text eol=crlf
