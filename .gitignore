@@ -10,3 +10,6 @@ venv/
 .idea/
 .vscode/
 .DS_Store
+
+# Protokoll der Installer (siehe uninstall.sh / uninstall.ps1)
+.g2t-install

@@ -96,16 +96,15 @@ reuses PIDs, and a recycled one would otherwise never be reported.
 ### 🐧 Linux
 
 ```bash
-chmod +x install.sh
 ./install.sh
-.venv/bin/python -m src.main
+g2t
 ```
 
 ### 🪟 Windows
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install.ps1
-.venv\Scripts\python.exe -m src.main
+g2t
 ```
 
 > [!TIP]
@@ -123,14 +122,73 @@ Both installers do the same thing:
 - create a **`.venv`** and install `requirements.txt` into it, so the system
   Python stays untouched
 - **check the access the program needs** and say what is missing
+- offer the **`g2t` command**, so the program starts from any directory
+- write every system change into **`.g2t-install`**, which is what makes a
+  precise uninstall possible later
 
 Every change to the system is named and confirmed first. Pass `--yes` (`-Yes`
 in PowerShell) to skip the questions. Re-running is safe: an existing `.venv`
 is reused.
 
+### The `g2t` command
+
+The installer offers to drop a small wrapper that `cd`s into the repository and
+runs the program, so the import of `src` works from anywhere:
+
+| | Where it lands | Made available via |
+| :-- | :-- | :-- |
+| 🐧 Linux | `~/.local/bin/g2t` (or `$XDG_BIN_HOME`) | that directory is usually already in `PATH`; the installer says so if it is not |
+| 🪟 Windows | `%LOCALAPPDATA%\Programs\g2t\g2t.cmd` | its directory is added to **your** user `PATH` — separately confirmed, no admin rights, other accounts untouched |
+
+The terminal stays attached while the window is open, so tracebacks are
+visible. On Linux `g2t &` hands the prompt straight back.
+
 > [!IMPORTANT]
-> Run the program from the repository root, otherwise Python cannot import the
-> `src` package.
+> Without the wrapper, run the program from the repository root — otherwise
+> Python cannot import the `src` package:
+> `.venv/bin/python -m src.main` (`.venv\Scripts\python.exe -m src.main`).
+
+---
+
+## 🧹 Uninstall
+
+```bash
+./uninstall.sh                                            # Linux
+powershell -ExecutionPolicy Bypass -File .\uninstall.ps1  # Windows
+```
+
+It reverses what the installer did, step by step, each one asked separately:
+the `g2t` wrapper (and on Windows the `PATH` entry it added), `.venv`,
+`__pycache__`, the `systemd-journal` group membership — and, if you want it,
+**Python and the system packages themselves**.
+
+That last part is why the installer keeps `.g2t-install`: only packages
+recorded there are offered for removal. A Python that was already on the
+machine before the setup never appears in that file and is never touched.
+
+| Call | Python and system packages |
+| :-- | :-- |
+| `./uninstall.sh` | **asks** whether they should go too |
+| `./uninstall.sh --yes` | **kept** — a script should not silently take your Python with it |
+| `./uninstall.sh --purge` | removed, after one more confirmation |
+| `./uninstall.sh --purge --yes` | removed without asking |
+
+The PowerShell version takes the same decisions as `-Yes` and `-Purge`.
+
+> [!WARNING]
+> On Linux, system tools depend on `python3`. Before removing it, the script
+> asks `apt` how many packages would go with it and shows that number — it is
+> usually the most convincing argument against doing it. Only go ahead if you
+> know you do not need Python.
+
+The repository folder itself is never deleted; the script prints the command
+for that and leaves it to you.
+
+> [!NOTE]
+> No `.g2t-install` present — installed with an older version of the setup, or
+> never installed at all? Then `.venv` and a wrapper in the default location are
+> still offered, but nothing system-wide is touched: it is not known whether it
+> came from here.
 
 ---
 
@@ -191,9 +249,11 @@ Expands a process and shows its `journalctl` lines.
 | **`psutil`** (`/proc` on Linux) | New processes, their `cmdline`, `exe`, `ppid` and start time | The actual detection, including the parent for the origin column |
 | **`journalctl`** | Log lines for one PID | The Logs tab. Linux with systemd only |
 | **`DISPLAY` / `WAYLAND_DISPLAY`** | Checked by the installer | A GUI cannot start without one, e.g. over SSH |
+| **Your user `PATH`** | One entry on Windows, so `g2t` is found | Only with separate confirmation, only the user variable, and `uninstall.ps1` removes exactly that entry again |
 
-Nothing is written, no service is installed, no file is modified outside the
-project folder.
+No service is installed. Outside the project folder the only things ever
+written are the `g2t` wrapper and the `PATH` entry above — both confirmed
+separately, both removed again by the uninstaller.
 
 <details>
 <summary><b>🗺️ Ideas for later</b></summary>

@@ -15,6 +15,11 @@ MIN_PY_MINOR=10
 VENV_DIR=".venv"
 ASSUME_YES=0
 
+# Haelt fest, was dieses Script am System geaendert hat. uninstall.sh liest es,
+# um nur das zurueckzudrehen, was wirklich von hier kam -- ein Python, das
+# vorher schon installiert war, darf ein Deinstallieren nicht mitnehmen.
+MANIFEST=".g2t-install"
+
 # ---------------------------------------------------------------- Ausgabe ---
 
 say()  { printf '%s\n' "$*"; }
@@ -36,6 +41,12 @@ ask() {
     esac
 }
 
+record() {
+    # record schluessel wert -- wird angehaengt, nicht ueberschrieben: ein
+    # zweiter Lauf soll nicht vergessen, was der erste angefasst hat.
+    printf '%s=%s\n' "$1" "$2" >> "$MANIFEST"
+}
+
 usage() {
     say "gui2terminal -- Setup"
     say ""
@@ -48,6 +59,10 @@ usage() {
     say "ueber den Paketmanager der Distribution, legt ein virtuelles Environment"
     say "in .venv an und installiert die Abhaengigkeiten aus requirements.txt"
     say "hinein. Das System-Python wird dabei nicht veraendert."
+    say ""
+    say "Auf Wunsch wird ausserdem der Startbefehl 'g2t' angelegt."
+    say "Jede Systemaenderung wird in $MANIFEST notiert; ./uninstall.sh"
+    say "dreht genau diese Aenderungen wieder zurueck."
 }
 
 for arg in "$@"; do
@@ -178,6 +193,9 @@ install_python_linux() {
         zypper)  run_privileged zypper --non-interactive install $pkgs ;;
         apk)     run_privileged apk add --no-cache $pkgs ;;
     esac
+
+    record pkg_manager "$mgr"
+    record packages "$pkgs"
 }
 
 install_python_windows() {
@@ -187,6 +205,7 @@ install_python_windows() {
     say "    winget install --id Python.Python.3.13 -e"
     ask "Python jetzt per winget installieren?" || die "Abgebrochen -- ohne Python geht es nicht weiter."
     winget install --id Python.Python.3.13 -e --accept-source-agreements --accept-package-agreements
+    record winget Python.Python.3.13
     say ""
     warn "winget aendert PATH nur fuer neue Shells. Schliesse dieses Fenster,"
     warn "oeffne es neu und starte ./install.sh noch einmal."
@@ -242,6 +261,7 @@ else
     # unangetastet, und Distributionen mit PEP-668-Schutz meckern nicht.
     # shellcheck disable=SC2086
     $PYTHON -m venv "$VENV_DIR" || die "venv liess sich nicht anlegen. Auf Debian/Ubuntu fehlt dafuer meist das Paket python3-venv."
+    record venv "$VENV_DIR"
     say "    angelegt"
 fi
 
@@ -286,8 +306,10 @@ if [ "$PLATFORM" = "linux" ] && command -v journalctl >/dev/null 2>&1; then
         warn "Journal-Zugriff fehlt: der Logs-Tab sieht nur deine eigenen Logs."
         warn "Abhilfe: Mitgliedschaft in der Gruppe systemd-journal."
         if ask "Dich jetzt zur Gruppe systemd-journal hinzufuegen (braucht Neuanmeldung)?"; then
-            run_privileged usermod -aG systemd-journal "$(id -un)" &&
+            if run_privileged usermod -aG systemd-journal "$(id -un)"; then
+                record group systemd-journal
                 warn "Erledigt -- wirksam erst nach Ab- und Neuanmeldung."
+            fi
         else
             say "    uebersprungen"
         fi
@@ -309,9 +331,57 @@ step "Gegenprobe: laesst sich alles importieren?"
 "$VENV_PY" -c "import tkinter, psutil; print('    tkinter', tkinter.TkVersion, '| psutil', psutil.__version__)" ||
     die "Import fehlgeschlagen -- das Setup ist nicht vollstaendig."
 
+# --------------------------------------------------------- Startbefehl g2t ---
+
+step "Startbefehl 'g2t' einrichten"
+
+PROJECT_DIR=$(pwd -P)
+BIN_DIR="${XDG_BIN_HOME:-$HOME/.local/bin}"
+LAUNCHER="$BIN_DIR/g2t"
+
+say "    $LAUNCHER"
+say "    startet: $PROJECT_DIR"
+
+if ask "Startbefehl 'g2t' jetzt anlegen?"; then
+    mkdir -p "$BIN_DIR" || die "$BIN_DIR laesst sich nicht anlegen."
+
+    # Das Wrapper-Script wechselt selbst ins Projektverzeichnis: ohne das
+    # findet Python das Paket src nicht, egal von wo g2t aufgerufen wird.
+    # PROJECT_DIR wird hier absichtlich eingesetzt, \$@ bleibt stehen.
+    cat > "$LAUNCHER" <<EOF
+#!/bin/sh
+# Von install.sh angelegt. Wieder entfernen: ./uninstall.sh
+cd "$PROJECT_DIR" || exit 1
+exec "$PROJECT_DIR/$VENV_PY" -m src.main "\$@"
+EOF
+    chmod +x "$LAUNCHER" || die "$LAUNCHER laesst sich nicht ausfuehrbar machen."
+    record launcher "$LAUNCHER"
+    say "    angelegt"
+
+    case ":$PATH:" in
+        *":$BIN_DIR:"*)
+            say "    $BIN_DIR liegt im PATH -- 'g2t' geht sofort" ;;
+        *)
+            warn "$BIN_DIR liegt nicht im PATH. Diese Zeile in ~/.profile"
+            warn "oder ~/.bashrc aufnehmen und die Shell neu oeffnen:"
+            warn ""
+            warn "    export PATH=\"\$PATH:$BIN_DIR\"" ;;
+    esac
+else
+    say "    uebersprungen"
+fi
+
+# ------------------------------------------------------------- Abschluss ---
+
 step "Fertig. Starten mit:"
 say ""
-say "    $VENV_PY -m src.main"
+if [ -x "$LAUNCHER" ]; then
+    say "    g2t                     (von ueberall)"
+    say "    g2t &                   (im Hintergrund, Terminal bleibt frei)"
+else
+    say "    $VENV_PY -m src.main"
+    say "    (aus dem Projektverzeichnis, sonst findet Python das Paket src nicht)"
+fi
 say ""
-say "  (aus dem Projektverzeichnis, sonst findet Python das Paket src nicht)"
+say "  Wieder entfernen:  ./uninstall.sh"
 say ""

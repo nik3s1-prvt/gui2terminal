@@ -19,10 +19,22 @@ $MinPython = [version]"3.10"
 $VenvDir = ".venv"
 $WingetPackage = "Python.Python.3.13"
 
+# Haelt fest, was dieses Script am System geaendert hat. uninstall.ps1 liest es,
+# um nur das zurueckzudrehen, was wirklich von hier kam -- ein Python, das
+# vorher schon installiert war, darf ein Deinstallieren nicht mitnehmen.
+$Manifest = ".g2t-install"
+
 function Write-Step { param([string]$Text) Write-Host ""; Write-Host "==> $Text" }
 function Write-Note { param([string]$Text) Write-Host "    $Text" }
 function Write-Warn { param([string]$Text) Write-Warning $Text }
 function Stop-WithError { param([string]$Text) Write-Host ""; Write-Error "FEHLER: $Text"; exit 1 }
+
+function Add-Record {
+    # Wird angehaengt, nicht ueberschrieben: ein zweiter Lauf soll nicht
+    # vergessen, was der erste angefasst hat.
+    param([string]$Key, [string]$Value)
+    Add-Content -LiteralPath $Manifest -Value "$Key=$Value" -Encoding utf8
+}
 
 function Confirm-Action {
     param([string]$Question)
@@ -106,6 +118,7 @@ if ($null -eq $python) {
         Stop-WithError "Abgebrochen -- ohne Python geht es nicht weiter."
     }
     winget install --id $WingetPackage -e --accept-source-agreements --accept-package-agreements
+    Add-Record -Key "winget" -Value $WingetPackage
     Write-Host ""
     Write-Warn "winget aendert PATH nur fuer neue Shells. Schliesse dieses Fenster, oeffne es neu und starte install.ps1 erneut."
     exit 0
@@ -137,6 +150,7 @@ if (Test-Path $venvPy) {
     # angefasst, und das Projekt laesst sich spurlos wieder entfernen.
     Invoke-Python -Python $python -Arguments @("-m", "venv", $VenvDir)
     if ($LASTEXITCODE -ne 0) { Stop-WithError "venv liess sich nicht anlegen." }
+    Add-Record -Key "venv" -Value $VenvDir
     Write-Note "angelegt"
 }
 
@@ -185,9 +199,73 @@ Write-Step "Gegenprobe: laesst sich alles importieren?"
 & $venvPy -c "import tkinter, psutil; print('    tkinter', tkinter.TkVersion, '| psutil', psutil.__version__)"
 if ($LASTEXITCODE -ne 0) { Stop-WithError "Import fehlgeschlagen -- das Setup ist nicht vollstaendig." }
 
+# ------------------------------------------------------- Startbefehl g2t ---
+
+Write-Step "Startbefehl 'g2t' einrichten"
+
+$projectDir = (Get-Location).Path
+$binDir = Join-Path $env:LOCALAPPDATA "Programs\g2t"
+$launcher = Join-Path $binDir "g2t.cmd"
+$venvPyFull = Join-Path $projectDir $venvPy
+
+Write-Note $launcher
+Write-Note "startet: $projectDir"
+
+$launcherReady = $false
+if (Confirm-Action "Startbefehl 'g2t' jetzt anlegen?") {
+    if (-not (Test-Path -LiteralPath $binDir)) {
+        New-Item -ItemType Directory -Force -Path $binDir | Out-Null
+    }
+
+    # Der Wrapper wechselt selbst ins Projektverzeichnis: ohne das findet
+    # Python das Paket src nicht, egal von wo g2t aufgerufen wird.
+    $cmd = @"
+@echo off
+rem Von install.ps1 angelegt. Wieder entfernen: .\uninstall.ps1
+setlocal
+cd /d "$projectDir"
+if errorlevel 1 (
+    echo Projektverzeichnis nicht gefunden: $projectDir
+    exit /b 1
+)
+"$venvPyFull" -m src.main %*
+"@
+    Set-Content -LiteralPath $launcher -Value $cmd -Encoding ascii
+    Add-Record -Key "launcher" -Value $launcher
+    Write-Note "angelegt"
+    $launcherReady = $true
+
+    # PATH der *Benutzer*-Umgebung, nicht der Maschine: keine Adminrechte und
+    # kein Eingriff in andere Konten.
+    $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+    $entries = @()
+    if ($userPath) { $entries = $userPath -split ';' | Where-Object { $_ } }
+
+    if ($entries -contains $binDir) {
+        Write-Note "$binDir liegt schon im PATH"
+    } elseif (Confirm-Action "$binDir dauerhaft in deinen PATH aufnehmen?") {
+        $newPath = (@($entries) + $binDir) -join ';'
+        [Environment]::SetEnvironmentVariable("Path", $newPath, "User")
+        Add-Record -Key "path_entry" -Value $binDir
+        Write-Note "eingetragen"
+        Write-Warn "PATH gilt erst in neu geoeffneten Fenstern."
+    } else {
+        Write-Note "PATH nicht geaendert -- 'g2t' nur mit vollem Pfad aufrufbar"
+    }
+} else {
+    Write-Note "uebersprungen"
+}
+
+# -------------------------------------------------------------- Abschluss ---
+
 Write-Step "Fertig. Starten mit:"
 Write-Host ""
-Write-Host "    $venvPy -m src.main"
+if ($launcherReady) {
+    Write-Host "    g2t                     (in einem neuen Fenster, von ueberall)"
+} else {
+    Write-Host "    $venvPy -m src.main"
+    Write-Host "    (aus dem Projektverzeichnis, sonst findet Python das Paket src nicht)"
+}
 Write-Host ""
-Write-Host "  (aus dem Projektverzeichnis, sonst findet Python das Paket src nicht)"
+Write-Host "  Wieder entfernen:  powershell -ExecutionPolicy Bypass -File .\uninstall.ps1"
 Write-Host ""
