@@ -1,14 +1,28 @@
 import tkinter as tk
 from tkinter import ttk
+from typing import NamedTuple
 
 from src.ui.logs_tab import LogsTab
+
+
+class CommandRow(NamedTuple):
+    """Eine Zeile der Commands-Tabelle."""
+
+    started: str
+    tag: str
+    pid: int
+    parent: str
+    command: str
+    in_path: bool
+    info: str
+    wiki_url: str
 
 
 class MonitorWindow:
     """Clean dark UI window for gui2terminal (g2t) with Commands and Logs tabs."""
 
     def __init__(self) -> None:
-        self._all_rows: list[tuple[str, str]] = []
+        self._all_rows: list[CommandRow] = []
 
         self.root = tk.Tk()
         self.root.title("gui2terminal (g2t)")
@@ -80,6 +94,18 @@ class MonitorWindow:
             "G2T.TButton",
             background=[("active", "#2f3644")],
             bordercolor=[("active", self.accent)],
+        )
+
+        style.configure(
+            "G2T.TCheckbutton",
+            background=self.bg_surface,
+            foreground=self.fg_muted,
+            font=("TkDefaultFont", 9),
+        )
+        style.map(
+            "G2T.TCheckbutton",
+            background=[("active", self.bg_surface)],
+            foreground=[("active", self.fg_primary)],
         )
 
         style.configure(
@@ -180,13 +206,26 @@ class MonitorWindow:
         copy_btn = ttk.Button(
             bar, text="Copy Cmd", style="G2T.TButton", command=self.copy_selected_command
         )
-        copy_btn.pack(side=tk.LEFT)
+        copy_btn.pack(side=tk.LEFT, padx=(0, 6))
+
+        # GUI-Programme machen den Grossteil der Treffer aus (ein Electron-Start
+        # sind schnell fuenf Prozesse). Wer nur echte CLI-Befehle sehen will,
+        # blendet sie hier aus.
+        self.only_path_var = tk.BooleanVar(value=False)
+        only_path = ttk.Checkbutton(
+            bar,
+            text="nur PATH-Befehle",
+            variable=self.only_path_var,
+            style="G2T.TCheckbutton",
+            command=self._refresh_tree,
+        )
+        only_path.pack(side=tk.LEFT)
 
     def _build_columns(self, parent: tk.Misc) -> None:
         table_wrap = ttk.Frame(parent, style="Surface.TFrame")
         table_wrap.pack(fill=tk.BOTH, expand=True)
 
-        columns = ("tag", "command")
+        columns = ("started", "tag", "pid", "parent", "command")
         self.tree = ttk.Treeview(
             table_wrap,
             columns=columns,
@@ -195,14 +234,31 @@ class MonitorWindow:
             style="G2T.Treeview",
         )
 
-        self.tree.heading("tag", text="Type", anchor=tk.W)
-        self.tree.heading("command", text="Command", anchor=tk.W)
-
-        self.tree.column("tag", width=110, minwidth=85, stretch=False, anchor=tk.W)
-        self.tree.column("command", width=760, minwidth=300, stretch=True, anchor=tk.W)
+        headings = {
+            "started": "Time",
+            "tag": "Type",
+            "pid": "PID",
+            "parent": "Started by",
+            "command": "Command",
+        }
+        widths = {
+            "started": (80, 70, False),
+            "tag": (70, 55, False),
+            "pid": (70, 60, False),
+            "parent": (150, 100, False),
+            "command": (520, 240, True),
+        }
+        for key in columns:
+            self.tree.heading(key, text=headings[key], anchor=tk.W)
+            width, minwidth, stretch = widths[key]
+            self.tree.column(
+                key, width=width, minwidth=minwidth, stretch=stretch, anchor=tk.W
+            )
 
         self.tree.tag_configure("even", background=self.bg_surface)
         self.tree.tag_configure("odd", background=self.bg_row_alt)
+        # GUI-Programme optisch zuruecknehmen, damit CLI-Befehle hervorstechen.
+        self.tree.tag_configure("app", foreground=self.fg_muted)
 
         scrollbar = ttk.Scrollbar(
             table_wrap,
@@ -239,10 +295,21 @@ class MonitorWindow:
         self.filter_var.set("")
         self._refresh_tree()
 
-    def _matches_filter(self, tag: str, command: str, needle: str) -> bool:
+    def _is_visible(self, row: CommandRow, needle: str) -> bool:
+        if self.only_path_var.get() and not row.in_path:
+            return False
         if not needle:
             return True
-        return needle in tag.lower() or needle in command.lower()
+        haystack = f"{row.started} {row.tag} {row.pid} {row.parent} {row.command}".lower()
+        return needle in haystack
+
+    @staticmethod
+    def _row_values(row: CommandRow) -> tuple[str, str, int, str, str]:
+        return (row.started, row.tag, row.pid, row.parent, row.command)
+
+    def _row_tags(self, row: CommandRow, visible_idx: int) -> tuple[str, ...]:
+        stripe = "even" if visible_idx % 2 == 0 else "odd"
+        return (stripe,) if row.in_path else (stripe, "app")
 
     def _refresh_tree(self) -> None:
         needle = self.filter_var.get().strip().lower()
@@ -250,11 +317,15 @@ class MonitorWindow:
             self.tree.delete(item)
 
         visible_idx = 0
-        for tag, command in self._all_rows:
-            if not self._matches_filter(tag, command, needle):
+        for row in self._all_rows:
+            if not self._is_visible(row, needle):
                 continue
-            row_tag = "even" if visible_idx % 2 == 0 else "odd"
-            self.tree.insert("", tk.END, values=(tag, command), tags=(row_tag,))
+            self.tree.insert(
+                "",
+                tk.END,
+                values=self._row_values(row),
+                tags=self._row_tags(row, visible_idx),
+            )
             visible_idx += 1
 
         children = self.tree.get_children()
@@ -274,14 +345,39 @@ class MonitorWindow:
         )
         label.pack(side=tk.LEFT)
 
-    def add_row(self, tag: str, command: str, _info: str = "", _wiki_url: str = "") -> None:
-        """Add a command row; extra positional args remain optional for caller compatibility."""
-        self._all_rows.append((tag, command))
+    def add_row(
+        self,
+        *,
+        tag: str,
+        command: str,
+        pid: int = 0,
+        parent: str = "",
+        started: str = "",
+        in_path: bool = True,
+        info: str = "",
+        wiki_url: str = "",
+    ) -> None:
+        """Add a command row."""
+        row = CommandRow(
+            started=started,
+            tag=tag,
+            pid=pid,
+            parent=parent,
+            command=command,
+            in_path=in_path,
+            info=info,
+            wiki_url=wiki_url,
+        )
+        self._all_rows.append(row)
+
         needle = self.filter_var.get().strip().lower()
-        if self._matches_filter(tag, command, needle):
-            row_idx = len(self.tree.get_children())
-            row_tag = "even" if row_idx % 2 == 0 else "odd"
-            item_id = self.tree.insert("", tk.END, values=(tag, command), tags=(row_tag,))
+        if self._is_visible(row, needle):
+            item_id = self.tree.insert(
+                "",
+                tk.END,
+                values=self._row_values(row),
+                tags=self._row_tags(row, len(self.tree.get_children())),
+            )
             self.tree.see(item_id)
 
     def add_process_log_node(
@@ -297,8 +393,9 @@ class MonitorWindow:
         if not selected:
             return "break"
         values = self.tree.item(selected[0], "values")
-        if len(values) >= 2:
-            cmd = str(values[1]).removeprefix(">> ").strip()
+        command_idx = self.tree["columns"].index("command")
+        if len(values) > command_idx:
+            cmd = str(values[command_idx]).removeprefix(">> ").strip()
             self.root.clipboard_clear()
             self.root.clipboard_append(cmd)
         return "break"

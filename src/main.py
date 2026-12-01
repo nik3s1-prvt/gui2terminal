@@ -15,10 +15,14 @@ def main() -> None:
     def poll_loop() -> None:
         for detected in watcher.poll_new_processes():
             app.add_row(
-                detected.tag,
-                detected.display_cmd,
-                detected.info_text,
-                detected.wiki_url,
+                tag=detected.tag,
+                command=detected.display_cmd,
+                pid=detected.pid,
+                parent=detected.parent_name,
+                started=detected.started_at,
+                in_path=detected.in_path,
+                info=detected.info_text,
+                wiki_url=detected.wiki_url,
             )
             app.add_process_log_node(
                 pid=detected.pid,
