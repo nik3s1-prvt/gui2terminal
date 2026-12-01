@@ -60,4 +60,7 @@ This is a **fun / scratch-your-own-itch project**, not enterprise software or a 
 ```bash
 chmod +x install.sh
 ./install.sh
-PYTHONPATH=src python3 src/main.py
+python3 -m src.main
+```
+
+Run it from the repository root, otherwise the `src` package is not importable.
