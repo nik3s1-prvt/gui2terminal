@@ -25,6 +25,7 @@ class LogsTab(ttk.Frame):
             columns=("pid", "status", "detail"),
             show="tree headings",
             selectmode="browse",
+            style="G2T.Treeview",
         )
         self.tree.heading("#0", text="Prozess / Log-Zeile", anchor=tk.W)
         self.tree.heading("pid", text="PID", anchor=tk.W)
@@ -64,10 +65,11 @@ class LogsTab(ttk.Frame):
         return node_id
 
     def _on_node_open(self, _event: tk.Event) -> None:
-        selected = self.tree.selection()
-        if not selected:
+        # <<TreeviewOpen>> gilt fuer den aufgeklappten Knoten -- der muss nicht
+        # der selektierte sein, denn ein Klick auf das Dreieck selektiert nicht.
+        node_id = self.tree.focus()
+        if not node_id:
             return
-        node_id = selected[0]
         if self.tree.parent(node_id) == "":
             self.load_logs_for_node(node_id)
 

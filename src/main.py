@@ -1,8 +1,8 @@
-import tkinter as tk
-
 from src.core.bin_scanner import scan_path_binaries
 from src.core.process_watcher import ProcessWatcher
 from src.ui.window import MonitorWindow
+
+POLL_INTERVAL_MS = 500
 
 
 def main() -> None:
@@ -13,14 +13,22 @@ def main() -> None:
     app = MonitorWindow()
 
     def poll_loop() -> None:
-        for tag, cmd_text, info_text, _wiki_url in watcher.poll_new_processes():
-            row_idx = len(app.tree.get_children())
-            row_tag = "even" if row_idx % 2 == 0 else "odd"
-            app.tree.insert("", tk.END, values=(tag, cmd_text, info_text), tags=(row_tag,))
+        for detected in watcher.poll_new_processes():
+            app.add_row(
+                detected.tag,
+                detected.display_cmd,
+                detected.info_text,
+                detected.wiki_url,
+            )
+            app.add_process_log_node(
+                pid=detected.pid,
+                name=detected.base_cmd,
+                cmdline=detected.cmdline_text,
+            )
 
-        app.root.after(500, poll_loop)
+        app.root.after(POLL_INTERVAL_MS, poll_loop)
 
-    app.root.after(500, poll_loop)
+    app.root.after(POLL_INTERVAL_MS, poll_loop)
     app.run()
 
 
