@@ -1,29 +1,28 @@
+import os
 import time
 from pathlib import Path
 from typing import NamedTuple
 
 import psutil
 
-from src.core.wiki_helper import resolve_command_info
-
 PROC_ATTRS = ["pid", "ppid", "name", "cmdline", "exe", "create_time"]
+
+# Windows unterscheidet keine Gross-/Kleinschreibung in Dateinamen; scan_path_binaries
+# legt die Namen dort klein ab, also muss der Prozessname auch klein verglichen werden.
+IS_WINDOWS = os.name == "nt"
 
 
 class DetectedProcess(NamedTuple):
     """Ein neu gestarteter Prozess mit allem, was seine Herkunft erklaert."""
 
     pid: int
-    ppid: int
     parent_name: str
     create_time: float
     started_at: str
     base_cmd: str
     in_path: bool
     tag: str
-    display_cmd: str
-    cmdline_text: str
-    info_text: str
-    wiki_url: str
+    cmdline: str
 
 
 class ProcessWatcher:
@@ -56,15 +55,13 @@ class ProcessWatcher:
         new_rows: list[DetectedProcess] = []
 
         for info in snapshot:
-            pid = info["pid"]
-            create_time = float(info.get("create_time") or 0.0)
-            key = (pid, create_time)
+            key = (info["pid"], float(info.get("create_time") or 0.0))
             current_keys.add(key)
 
             if key in self._seen_keys or not self._initialized:
                 continue
 
-            new_rows.append(self._describe(info, pid, create_time, names_by_pid))
+            new_rows.append(self._describe(info, names_by_pid))
 
         self._seen_keys = current_keys
         self._initialized = True
@@ -72,45 +69,27 @@ class ProcessWatcher:
         return new_rows
 
     def _describe(
-        self,
-        info: dict,
-        pid: int,
-        create_time: float,
-        names_by_pid: dict[int, str],
+        self, info: dict[str, object], names_by_pid: dict[int, str]
     ) -> DetectedProcess:
-        name = (info.get("name") or "").strip()
+        name = str(info.get("name") or "").strip()
         cmdline = info.get("cmdline") or []
-        exe = info.get("exe") or ""
+        exe = str(info.get("exe") or "")
         base_cmd = Path(cmdline[0]).name if cmdline else (name or Path(exe).name)
-
-        # Ohne cmdline (Rechte, Kernel-Thread) bleibt der exe-Pfad die beste
-        # Auskunft darueber, was da eigentlich gestartet wurde.
-        cmdline_text = " ".join(cmdline) if cmdline else (exe or base_cmd)
-
-        in_path = base_cmd in self.known_binaries
-        if in_path:
-            tag, man_cmd, wiki_url = resolve_command_info(base_cmd)
-            info_text = f"{man_cmd}  |  {wiki_url}"
-        else:
-            # Kein PATH-Befehl: es gibt kein man page und keinen Wiki-Artikel,
-            # also auch nichts zu versprechen.
-            tag, man_cmd, wiki_url = "APP", "", ""
-            info_text = exe or ""
-
+        create_time = float(info.get("create_time") or 0.0)
         ppid = int(info.get("ppid") or 0)
+        in_path = (base_cmd.lower() if IS_WINDOWS else base_cmd) in self.known_binaries
+
         return DetectedProcess(
-            pid=pid,
-            ppid=ppid,
-            parent_name=names_by_pid.get(ppid, "") or "?",
+            pid=int(info["pid"]),
+            parent_name=names_by_pid.get(ppid) or "?",
             create_time=create_time,
             started_at=time.strftime("%H:%M:%S", time.localtime(create_time))
             if create_time
             else "",
             base_cmd=base_cmd,
             in_path=in_path,
-            tag=tag,
-            display_cmd=cmdline_text,
-            cmdline_text=cmdline_text,
-            info_text=info_text,
-            wiki_url=wiki_url,
+            tag="CMD" if in_path else "APP",
+            # Ohne cmdline (Rechte, Kernel-Thread) bleibt der exe-Pfad die beste
+            # Auskunft darueber, was da eigentlich gestartet wurde.
+            cmdline=" ".join(cmdline) if cmdline else (exe or base_cmd),
         )

@@ -10,21 +10,19 @@ def _executable_suffixes() -> set[str]:
     return {suffix.lower() for suffix in raw.split(os.pathsep) if suffix.strip()}
 
 
-def scan_path_binaries() -> dict[str, str]:
-    """Findet alle ausfuehrbaren Dateien in PATH und liefert {befehlsname: pfad}.
+def scan_path_binaries() -> set[str]:
+    """Liefert die Namen aller ausfuehrbaren Dateien in PATH.
 
     Auf Windows liefert os.access(..., os.X_OK) fuer jede existierende Datei True,
     also auch fuer DLLs und Textdateien in den PATH-Ordnern. Dort entscheidet
-    deshalb PATHEXT. Jeder Treffer wird unter seinem vollen Namen (``git.exe``)
-    und unter dem Namen ohne Endung (``git``) hinterlegt: der Prozessname traegt
-    die Endung, die Wiki-Zuordnung braucht sie nicht.
+    deshalb PATHEXT. Jeder Treffer kommt dort klein geschrieben und zusaetzlich
+    ohne Endung in die Menge: die Datei heisst ``PING.EXE``, der Prozess ``ping``.
     """
-    binaries: dict[str, str] = {}
-    path_env = os.environ.get("PATH", "")
+    names: set[str] = set()
     is_windows = os.name == "nt"
     suffixes = _executable_suffixes() if is_windows else set()
 
-    for raw_dir in path_env.split(os.pathsep):
+    for raw_dir in os.environ.get("PATH", "").split(os.pathsep):
         if not raw_dir:
             continue
 
@@ -47,8 +45,10 @@ def scan_path_binaries() -> dict[str, str]:
             except OSError:
                 continue
 
-            binaries.setdefault(entry.name, entry.path)
             if is_windows:
-                binaries.setdefault(Path(entry.name).stem, entry.path)
+                names.add(entry.name.lower())
+                names.add(Path(entry.name).stem.lower())
+            else:
+                names.add(entry.name)
 
-    return binaries
+    return names

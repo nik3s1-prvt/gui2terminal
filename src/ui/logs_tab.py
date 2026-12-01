@@ -7,6 +7,9 @@ from tkinter import ttk
 JOURNALCTL_TIMEOUT_S = 2
 MAX_LOG_LINES = 30
 
+# Wie viele Prozesse der Tab behaelt. Ohne Grenze waechst der Baum endlos.
+MAX_PROCESSES = 500
+
 
 class LogsTab(ttk.Frame):
     """Tab showing expandable processes with associated log lines."""
@@ -45,7 +48,12 @@ class LogsTab(ttk.Frame):
         self.tree.column("status", width=90, stretch=False)
         self.tree.column("detail", width=460, stretch=True)
 
-        scrollbar = ttk.Scrollbar(self, orient=tk.VERTICAL, command=self.tree.yview)
+        scrollbar = ttk.Scrollbar(
+            self,
+            orient=tk.VERTICAL,
+            command=self.tree.yview,
+            style="G2T.Vertical.TScrollbar",
+        )
         self.tree.configure(yscrollcommand=scrollbar.set)
 
         self.tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(8, 0), pady=(0, 8))
@@ -73,7 +81,16 @@ class LogsTab(ttk.Frame):
         self._process_nodes[key] = node_id
         # Platzhalter, damit das Aufklapp-Symbol sofort sichtbar ist
         self.tree.insert(node_id, tk.END, text="Lade Logs...", values=("", "Info", ""))
+        self._trim()
         return node_id
+
+    def _trim(self) -> None:
+        """Entfernt die aeltesten Prozesse oberhalb von MAX_PROCESSES."""
+        overflow = len(self._process_nodes) - MAX_PROCESSES
+        if overflow <= 0:
+            return
+        for key in list(self._process_nodes)[:overflow]:
+            self.tree.delete(self._process_nodes.pop(key))
 
     def _on_node_open(self, _event: tk.Event) -> None:
         # <<TreeviewOpen>> gilt fuer den aufgeklappten Knoten -- der muss nicht
@@ -151,8 +168,10 @@ class LogsTab(ttk.Frame):
                 timeout=JOURNALCTL_TIMEOUT_S,
                 check=False,
             )
-            if proc.returncode != 0 or not proc.stdout.strip():
-                return []
+            if proc.returncode != 0:
+                # Fehlende Journal-Rechte sehen sonst aus wie "keine Logs".
+                error = proc.stderr.strip().splitlines()
+                return [f"journalctl: {error[0]}"] if error else []
             return [line.strip() for line in proc.stdout.splitlines() if line.strip()]
         except (OSError, subprocess.SubprocessError):
             # journalctl fehlt, bricht ab oder laeuft in den Timeout.

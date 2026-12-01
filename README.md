@@ -40,7 +40,7 @@ program launched it, and shows the command line behind it.
 | :-- | :-- | :-- |
 | 🔎 | **Process detection** | Every newly started process, checked every 500 ms |
 | 🧬 | **Origin** | A `Started by` column naming the parent process |
-| 🏷️ | **Classification** | `FS` / `CMD` for real `PATH` commands, `APP` for everything else |
+| 🏷️ | **Classification** | `CMD` for real `PATH` commands, `APP` for everything else |
 | 🧰 | **Filtering** | Free text with AND terms, per-column search, exclude field, type and parent dropdowns, hit counter |
 | 📋 | **Copy** | `Ctrl+C` or right-click copies the full command line |
 | 📜 | **Logs tab** | `journalctl` output per PID — Linux only |
@@ -70,8 +70,8 @@ flowchart LR
     D -- no --> C
     D -- yes --> E{"name in PATH?"}
     B --> E
-    E -- yes --> F["🏷️ FS / CMD<br/>+ man hint + wiki link"]
-    E -- no --> G["🏷️ APP<br/><i>no man page to promise</i>"]
+    E -- yes --> F["🏷️ CMD<br/><i>a real PATH command</i>"]
+    E -- no --> G["🏷️ APP<br/><i>a program outside PATH</i>"]
     F --> H["📊 Commands tab"]
     G --> H
     D -- yes --> I["📜 Logs tab<br/><i>journalctl per PID</i>"]
@@ -141,7 +141,7 @@ is reused.
 | Column | Meaning |
 | :-- | :-- |
 | `Time` | When the process started |
-| `Type` | `FS` and `CMD` for `PATH` commands, `APP` for everything else |
+| `Type` | `CMD` for `PATH` commands, `APP` for everything else |
 | `PID` | Process ID |
 | `Started by` | The parent process — *this* is the "where did that come from" |
 | `Command` | Full command line, or the executable path when the command line is not readable |
@@ -152,7 +152,7 @@ is reused.
 | :-- | :-- |
 | **Filter** | Free text. Several terms are combined with **AND**: `obsidian renderer` matches only the renderer |
 | **in** | Restricts the search to one column (`Command`, `Started by`, `Typ`, `PID`, `Time`) |
-| **ohne** | Exclude field — one match is enough to hide a row. Handy for `crashpad_handler` |
+| **ohne** | Exclude field — searches the whole row regardless of **in**, one match hides it. Handy for `crashpad_handler` |
 | **Typ** | All / only `PATH` commands / only programs |
 | **Started by** | Fills itself with every parent seen so far |
 | **Reset** | Clears *all* filters, not just the text field |
@@ -177,8 +177,9 @@ Expands a process and shows its `journalctl` lines.
 | :-- | :-- |
 | **Record clicks** | A click inside an app calls a function in that app. No process, no command line, nothing to read. Mapping clicks to commands would mean making them up. |
 | **Catch short-lived commands** | Polling compares snapshots every 500 ms. Anything that starts *and* finishes in between is invisible — which is most of `ls` or `git status`. Catching those needs kernel events (`auditd`/eBPF on Linux, ETW on Windows). |
-| **Explain every command** | The wiki/man mapping currently covers **5 commands** (`mkdir`, `ls`, `rm`, `cp`, `mv`); everything else gets a generic fallback link. `APP` rows get none at all, on purpose. |
+| **Explain commands** | There is no man-page or wiki lookup. A hardcoded table for five commands was the only thing that ever existed, it was never shown in the UI, and it is gone. |
 | **Run anything** | Detected commands are displayed, never executed. |
+| **Keep everything** | The table holds the last 5000 rows, the Logs tab the last 500 processes. Older entries are dropped instead of growing the window forever. |
 
 ---
 
